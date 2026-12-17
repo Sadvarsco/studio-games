@@ -128,6 +128,15 @@ button.tile:hover{filter:brightness(1.08)}
 .sheet table{border-collapse:collapse;width:100%}
 .sheet td,.sheet th{text-align:left;padding:5px 8px;border-bottom:1px solid #e4e4e7}
 .sheet .warn{background:#fee2e2;border:3px solid var(--red);border-radius:12px;padding:10px 14px;font-weight:700}
+.picks{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,400px),1fr));gap:12px;margin-top:14px}
+.pk{display:grid;grid-template-columns:auto 1fr;gap:4px 14px;align-items:start;text-align:left;font:600 19px/1.35 Archivo,system-ui,sans-serif;padding:14px 16px;min-height:72px;border:3px solid var(--ink);border-radius:14px;background:#fff;color:var(--ink);box-shadow:3px 3px 0 var(--ink);cursor:pointer}
+.pk:hover{background:#fffbe6}
+.pk b{font:400 26px/1 Bangers,Impact,sans-serif;color:var(--doom);white-space:nowrap}
+.pk em{grid-column:2;font-style:normal;font-weight:800;font-size:16px}
+.pk em:empty{display:none}
+.pk.done{background:var(--soft);box-shadow:none;border-color:#8b97a5}
+.pk.done em{color:var(--doom)}
+.pk.now{background:#fde68a;cursor:default}
 .tw{overflow-x:auto}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 @media(max-width:860px){.home{grid-template-columns:minmax(0,1fr)}}
@@ -158,11 +167,35 @@ const NEW = new Set();   /* tiles that flip on the next draw only */
 
 function fresh(mode) {
   return {v: 1, screen: 'home', mode: mode || null, r: 0, rev: [], got: [], miss: 0, tried: [], phase: 'play',
-          found: [], playing: null, won: null, msg: '', fb: '', fbk: '',
+          found: [], playing: null, won: null, msg: '', fb: '', fbk: '', played: [], pick: false,
           teams: P.teams.map(t => t.name), hide: false, sound: true, sheet: false};
 }
 function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} }
-function load() { try { const s = JSON.parse(localStorage.getItem(KEY)); return s && s.v === 1 ? Object.assign(fresh(), s) : null; } catch (e) { return null; } }
+function load() {
+  try {
+    const s = JSON.parse(localStorage.getItem(KEY));
+    if (!(s && s.v === 1)) return null;
+    if (!Array.isArray(s.played)) s.played = Array.from({length: (s.r || 0) + 1}, (_, k) => k);   /* saved before mix and match */
+    return Object.assign(fresh(), s, {pick: false});
+  } catch (e) { return null; }
+}
+
+/* ---------- mix and match (Dre 12/17: "mix and match them, most likely won't get to all") ---------- */
+/* The host can jump to any round. Next goes to the next round not played yet. The round counter counts the rounds
+   as they come up, and says "of 16" only while they go in order from round 1. */
+function nextUp() {
+  for (let k = S.r + 1; k < N; k++) if (!S.played.includes(k)) return k;
+  for (let k = 0; k < S.r; k++) if (!S.played.includes(k)) return k;
+  return -1;
+}
+function roundNo() {
+  const p = S.played.includes(S.r) ? S.played : S.played.concat(S.r);
+  return p.every((v, i) => v === i) ? `${S.r + 1} of ${N}` : String(p.indexOf(S.r) + 1);
+}
+function goRound(k) {
+  Object.assign(S, {r: k, rev: [], got: [], miss: 0, tried: [], phase: 'play', playing: null, won: null, msg: '', fb: '', fbk: ''});
+  if (!S.played.includes(k)) S.played.push(k);
+}
 
 /* ---------- answer matching ---------- */
 const NUMS = {ii: '2', iii: '3', iv: '4', vi: '6', vii: '7', viii: '8', two: '2', three: '3', four: '4'};
@@ -291,7 +324,7 @@ function home() {
 function solo() {
   const R = P.rounds[S.r], done = S.phase === 'done';
   return `<div class="bar">
-      <span class="pill">Round ${S.r + 1} of ${N}</span>
+      <span class="pill">Round ${roundNo()}</span>
       <div class="marks"><span>Misses</span>${marks(S.miss)}</div>
     </div>
     ${head(R)}
@@ -304,7 +337,7 @@ function solo() {
     </form>`}
     <p class="fb ${S.fbk}">${esc(S.fb)}</p>
     ${done ? `<div class="card after"><p class="say">${esc(R.say)}</p>${R.extra.length ? `<p>Also right, but not on the board: ${R.extra.map(a => esc(a.t)).join(', ')}.</p>` : ''}${sources(R)}
-      <div class="row"><button class="btn go big" id="next">${S.r + 1 < N ? 'Next Round' : 'See How I Did'}</button></div></div>` : ''}
+      <div class="row"><button class="btn go big" id="next">${nextUp() >= 0 ? 'Next Round' : 'See How I Did'}</button></div></div>` : ''}
     <div class="row"><button class="btn" id="quit">Back To Start</button></div>`;
 }
 function setup() {
@@ -312,15 +345,16 @@ function setup() {
     <h2 class="q">Set Up The Teams</h2>
     <label for="team-a">Team 1</label><input id="team-a" value="${esc(S.teams[0])}" maxlength="30">
     <label for="team-b">Team 2</label><input id="team-b" value="${esc(S.teams[1])}" maxlength="30">
-    <label for="start-r">Start At Round</label>
+    <label for="start-r">First Round</label>
     <select id="start-r">${P.rounds.map((R, k) => `<option value="${k}">Round ${k + 1}: ${esc(R.q.length > 70 ? R.q.slice(0, 68).replace(/\s+\S*$/, '') + '…' : R.q)}</option>`).join('')}</select>
-    <p class="hint">${N} rounds in all. Short on time? Start part way in.</p>
+    <p class="hint">${N} rounds in all. You don't have to play them all, or in order: during the game, <b>Pick A Round</b> (or the R key) jumps to any round.</p>
     <p><b>How To Host</b></p>
     <ul>
       <li>Put this page on the TV, or share this window in OBS or your call.</li>
       <li>Keep the answers on your phone or on paper: the <b>Host Sheet</b> button shows them all.</li>
       <li>Click a tile (or press its number) when a team names it. Click <b>Miss</b> (or press X) when they don't.</li>
       <li>After 3 misses, the other team gets one guess to steal the round.</li>
+      <li><b>Next Round</b> skips rounds you've played. <b>Pick A Round</b> jumps to any round. Stop whenever you like with <b>End Game</b>.</li>
       <li>Press H to hide the host buttons for a clean board. Made a mistake? Undo (U).</li>
     </ul>
     <div class="row"><button class="btn go big" id="begin">Start The Game</button><button class="btn" id="sheet">Host Sheet</button><button class="btn" id="quit">Back</button></div>
@@ -343,14 +377,15 @@ function team() {
         <button class="btn red" id="miss" ${done ? 'disabled' : ''}>Miss <kbd>X</kbd></button>
         <button class="btn" id="undo" ${H.length ? '' : 'disabled'}>Undo <kbd>U</kbd></button>
         <button class="btn" id="all" ${done ? '' : 'disabled'}>Show All Answers <kbd>A</kbd></button>
-        <button class="btn go" id="next" ${done ? '' : 'disabled'}>${S.r + 1 < N ? 'Next Round' : 'Finish Game'} <kbd>N</kbd></button>
+        <button class="btn go" id="next" ${done ? '' : 'disabled'}>${nextUp() >= 0 ? 'Next Round' : 'Finish Game'} <kbd>N</kbd></button>
+        <button class="btn" id="pick">Pick A Round <kbd>R</kbd></button>
         <button class="btn" id="sheet">Host Sheet</button>
         <button class="btn" id="snd">Sound: ${S.sound ? 'On' : 'Off'}</button>
         <button class="btn" id="hide">Hide <kbd>H</kbd></button>
         <button class="btn" id="quit">End Game</button>
       </div></div>`;
   return `<div class="teams">${panel(0)}
-      <div class="bank"><div class="nm">Round</div><div class="sc">${S.r + 1} of ${N}</div></div>
+      <div class="bank"><div class="nm">Round</div><div class="sc">${roundNo()}</div></div>
       ${panel(1)}</div>
     ${head(R)}
     <div class="frame">${tiles(R, true)}</div>
@@ -374,17 +409,28 @@ function sheet() {
   return `<div class="sheet" role="dialog" aria-label="Host Sheet"><div class="in">
     <div class="row" style="justify-content:space-between"><h2 class="q">Host Sheet</h2><button class="btn go" id="close">Close</button></div>
     <p class="warn">Keep this off the shared screen: it shows every answer.</p>
-    ${P.rounds.map((R, k) => `<section><h3>Round ${k + 1}</h3><p><b>${esc(R.q)}</b></p>
+    ${P.rounds.map((R, k) => `<section><h3>Round ${k + 1}${S.screen === 'play' && S.played.includes(k) ? (k === S.r ? ' (on the board now)' : ' ✓ Played') : ''}</h3><p><b>${esc(R.q)}</b></p>
       <div class="tw"><table><tr><th>#</th><th>Answer</th><th>Real Number</th></tr>
       ${R.board.map((a, i) => `<tr><td>${i + 1}</td><td>${esc(a.t)}</td><td>${esc(a.r)}</td></tr>`).join('')}
       ${R.extra.map(a => `<tr><td>–</td><td>${esc(a.t)}</td><td>${esc(a.r)} (not on the board)</td></tr>`).join('')}</table></div>
       <p><i>${esc(R.say)}</i></p>${sources(R)}</section>`).join('')}
     <div class="row"><button class="btn go" id="close2">Close</button></div></div></div>`;
 }
+function picker() {
+  return `<div class="sheet" role="dialog" aria-label="Pick A Round"><div class="in">
+    <div class="row" style="justify-content:space-between"><h2 class="q">Pick A Round</h2><button class="btn go" id="pclose">Close</button></div>
+    <p class="hint">No need to play them all, or in order. ${S.played.length} of ${N} played so far.</p>
+    <div class="picks">${P.rounds.map((R, k) => {
+      const now = k === S.r, done = S.played.includes(k) && !now;
+      return `<button class="pk${now ? ' now' : ''}${done ? ' done' : ''}" data-pk="${k}" ${now ? 'aria-current="true"' : ''}>
+        <b>Round ${k + 1}</b><span>${esc(R.q)}</span><em>${now ? 'On The Board Now' : done ? '✓ Played' : ''}</em></button>`;
+    }).join('')}</div></div></div>`;
+}
 
 function render() {
   const v = {home, solo, setup, team, end}[S.screen === 'play' ? S.mode : S.screen] || home;
-  app.innerHTML = v() + (S.sheet ? sheet() : '');
+  const picking = S.pick && S.screen === 'play' && S.mode === 'team';
+  app.innerHTML = v() + (S.sheet ? sheet() : picking ? picker() : '');
   NEW.clear();
   document.getElementById('foot').textContent = P.foot;
   const g = document.getElementById('guess'), nx = document.getElementById('next');
@@ -419,8 +465,9 @@ function soloGuess(text) {
 }
 function showRest() { const R = P.rounds[S.r]; R.board.forEach((_, i) => { if (!S.rev.includes(i)) { S.rev.push(i); NEW.add(i); } }); }
 function nextRound() {
-  if (S.r + 1 >= N) { S.screen = 'end'; sound('win'); return; }
-  Object.assign(S, {r: S.r + 1, rev: [], got: [], miss: 0, tried: [], phase: 'play', playing: null, won: null, msg: '', fb: '', fbk: ''});
+  const k = nextUp();
+  if (k < 0) { S.screen = 'end'; sound('win'); return; }
+  goRound(k);
 }
 
 /* ---------- team play ---------- */
@@ -455,19 +502,26 @@ app.addEventListener('click', e => {
   if (!b || b.disabled) return;
   const id = b.id;
   if (b.dataset.i !== undefined) return reveal(+b.dataset.i);
-  if (id === 'solo') { S = fresh('solo'); S.screen = 'play'; save(); render(); }
+  if (b.dataset.pk !== undefined) {
+    const k = +b.dataset.pk;
+    if (k === S.r) { S.pick = false; render(); return; }
+    return act(() => { goRound(k); S.pick = false; });
+  }
+  if (id === 'solo') { S = fresh('solo'); S.screen = 'play'; S.played = [0]; save(); render(); }
   else if (id === 'team') { const t = S.teams; S = fresh('team'); S.teams = t; S.screen = 'setup'; render(); }
   else if (id === 'resume') { S = load(); H = []; render(); }
   else if (id === 'begin') {
     const a = document.getElementById('team-a').value.trim(), c = document.getElementById('team-b').value.trim();
     S.teams = [a || P.teams[0].name, c || P.teams[1].name];
     S.r = Math.min(N - 1, Math.max(0, +document.getElementById('start-r').value || 0));
-    S.screen = 'play'; H = []; save(); render();
+    S.played = [S.r]; S.screen = 'play'; H = []; save(); render();
   }
   else if (id === 'giveup') { S.phase = 'done'; showRest(); S.fb = 'Here are all the answers.'; S.fbk = 'meh'; save(); render(); }
   else if (id === 'next') { if (S.mode === 'team') act(nextRound); else { nextRound(); save(); render(); } }
   else if (id === 'quit') { S.screen = 'home'; S.sheet = false; render(); }
-  else if (id === 'again') { const m = S.mode, t = S.teams; S = fresh(m); S.teams = t; S.screen = 'play'; H = []; save(); render(); }
+  else if (id === 'again') { const m = S.mode, t = S.teams; S = fresh(m); S.teams = t; S.screen = 'play'; S.played = [0]; H = []; save(); render(); }
+  else if (id === 'pick') { S.pick = true; S.sheet = false; render(); }
+  else if (id === 'pclose') { S.pick = false; render(); }
   else if (id === 'p0' || id === 'p1') setPlaying(+id[1]);
   else if (id === 'miss') miss();
   else if (id === 'undo') { if (H.length) { S = JSON.parse(H.pop()); save(); render(); } }
@@ -484,9 +538,11 @@ app.addEventListener('submit', e => {
 });
 document.addEventListener('keydown', e => {
   if (e.target.matches('input, textarea') || e.ctrlKey || e.metaKey || e.altKey) return;
-  if (S.sheet && e.key === 'Escape') { S.sheet = false; render(); return; }
+  if ((S.sheet || S.pick) && e.key === 'Escape') { S.sheet = false; S.pick = false; render(); return; }
   if (S.screen !== 'play' || S.mode !== 'team' || S.sheet) return;
   const k = e.key.toLowerCase();
+  if (S.pick) { if (k === 'r') { S.pick = false; render(); e.preventDefault(); } return; }
+  if (k === 'r') { S.pick = true; render(); e.preventDefault(); return; }
   if (/^[1-8]$/.test(k)) reveal(+k - 1);
   else if (k === 'x') miss();
   else if (k === 'u') { if (H.length) { S = JSON.parse(H.pop()); save(); render(); } }
