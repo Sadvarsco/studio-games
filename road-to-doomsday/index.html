@@ -18,6 +18,10 @@ header{background:var(--doom);color:#fff;border-bottom:4px solid var(--ink);disp
 h1{font:400 clamp(36px,4.6vw,58px)/1.05 Bangers,Impact,"Arial Black",sans-serif;margin:0;text-shadow:3px 3px 0 var(--ink)}
 .clock{background:#fff;color:var(--ink);border:3px solid var(--ink);border-radius:999px;padding:6px 18px;font-weight:700;font-size:17px}
 .clock b{color:var(--doom)}
+.hr{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.sndb{font:800 17px/1 Archivo,system-ui,sans-serif;min-height:44px;padding:8px 16px;border:3px solid var(--ink);border-radius:999px;background:#fff;color:var(--ink);cursor:pointer;display:inline-flex;gap:8px;align-items:center}
+.sndb.off{background:#e5e7eb;color:#374151}
+.sndb kbd{font-size:13px}
 main{flex:1;width:100%;max-width:1440px;margin:0 auto;padding:clamp(12px,2vw,28px) max(3vw,16px) 28px}
 footer{font-size:14px;color:#3f4a56;text-align:center;padding:10px 16px 16px}
 .btn{font:800 18px/1.1 Archivo,system-ui,sans-serif;min-height:50px;padding:12px 22px;border:3px solid var(--ink);border-radius:12px;background:#fff;color:var(--ink);box-shadow:3px 3px 0 var(--ink);cursor:pointer}
@@ -169,7 +173,10 @@ button.tile:hover{filter:brightness(1.08)}
 <body>
 <header>
   <h1>Road To Doomsday</h1>
-  <div class="clock" id="clock">&nbsp;</div>
+  <div class="hr">
+    <div class="clock" id="clock">&nbsp;</div>
+    <button class="sndb" id="sndtop" type="button" aria-pressed="true">Sound: On <kbd>M</kbd></button>
+  </div>
 </header>
 <main id="app" aria-live="polite"><p>Loading the game…</p></main>
 <footer id="foot"></footer>
@@ -2506,6 +2513,21 @@ function fresh(mode) {
 /* the host's choices carry over to the next game (Dre 12/18: 1 player = no score; 2 players = maybe a score) */
 const prefs = s => { const o = {}; for (const k of ['teams', 'sound', 'players', 'pname', 'score', 'timer', 'shuffle']) if (s && s[k] !== undefined) o[k] = s[k]; return o; };
 function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} }
+/* Dre 12/18: "give an option to disable sounds". The top-bar button (or M) works on every screen and is remembered. */
+function setSound(on) {
+  if (S.screen === 'setup') keepSetup();   /* keep names typed so far */
+  S.sound = on;
+  try { const o = JSON.parse(localStorage.getItem(KEY)); if (o) { o.sound = on; localStorage.setItem(KEY, JSON.stringify(o)); } else save(); } catch (e) {}
+  if (S.screen === 'play') save();
+  render();
+}
+function drawSound() {
+  const b = document.getElementById('sndtop');
+  b.innerHTML = `${S.sound ? 'Sound: On' : 'Sound: Off'} <kbd>M</kbd>`;
+  b.classList.toggle('off', !S.sound); b.setAttribute('aria-pressed', String(!!S.sound));
+  b.title = S.sound ? 'Turn the sounds off' : 'Turn the sounds on';
+}
+document.getElementById('sndtop').addEventListener('click', () => setSound(!S.sound));
 function load() {
   try {
     const s = JSON.parse(localStorage.getItem(KEY));
@@ -2722,6 +2744,7 @@ function solo() {
       <button class="btn go" type="submit">Guess</button>
       <button class="btn" type="button" id="giveup">Show Answers</button>
     </form>`}
+    ${done ? '' : '<p class="hint">Sounds: the <b>Sound</b> button at the top turns them on or off.</p>'}
     <p class="fb ${S.fbk}">${esc(S.fb)}</p>
     ${done ? `<div class="card after"><p class="say">${esc(R.say)}</p>${R.extra.length ? `<p>Also right, but not on the board: ${R.extra.map(a => esc(a.t)).join(', ')}.</p>` : ''}${sources(R)}
       <div class="row"><button class="btn go big" id="next">${nextUp() >= 0 ? 'Next Round' : 'See How I Did'}</button></div></div>` : ''}
@@ -2840,7 +2863,7 @@ function end() {
 const KEYS = [['1 to 8', 'Show that answer on the board'], ['X', 'Miss'], ['← →', 'Who is playing (2 players)'],
   ['A', 'Show the rest of the answers'], ['N', 'Next round'], ['S', 'Skip this round'], ['Space', 'Start or pause the guess clock'],
   ['R', 'Pick any round: arrows or its number, then Enter'],
-  ['U', 'Undo'], ['H', 'Hide or show the host buttons'], ['M', 'Sound on or off'], ['E', 'End the game'],
+  ['U', 'Undo'], ['H', 'Hide or show the host buttons'], ['M', 'Sound on or off (any screen; also the top-right button)'], ['E', 'End the game'],
   ['K or ?', 'This list'], ['Esc', 'Close a list']];
 function keysList() {
   return `<div class="sheet" role="dialog" aria-label="Keys"><div class="in">
@@ -2874,7 +2897,7 @@ function render() {
   else if (S.screen === 'setup') f('begin');
   else if (S.screen === 'end') f('again');
   else if (S.mode === 'solo' && S.screen === 'play') f('guess') || f('next');
-  tDraw();
+  tDraw(); drawSound();
 }
 
 /* ---------- solo play ---------- */
@@ -3036,7 +3059,7 @@ app.addEventListener('click', e => {
   else if (id === 'end') { tPause(); S.ask = true; render(); }
   else if (id === 'endnow') endGame();
   else if (id === 'keep') { S.ask = false; render(); }
-  else if (id === 'snd') { S.sound = !S.sound; save(); render(); }
+  else if (id === 'snd') setSound(!S.sound);
   else if (id === 'hide') { S.hide = !S.hide; save(); render(); }
 });
 app.addEventListener('submit', e => {
@@ -3049,6 +3072,7 @@ document.addEventListener('keydown', e => {
   if (e.target.matches('input, textarea, select') || e.ctrlKey || e.metaKey || e.altKey) return;
   const k = e.code === 'Slash' ? '?' : e.key.toLowerCase(), live = S.screen === 'play' && S.mode === 'team';   /* ? or / */
   const did = () => e.preventDefault();
+  if (k === 'm' && !(live && (S.keys || S.ask || S.pick))) { setSound(!S.sound); return did(); }   /* every screen */
   if (S.screen === 'home') {
     if (k === 's') document.getElementById('solo').click();
     else if (k === 'h' || k === 't') document.getElementById('team').click();
@@ -3096,7 +3120,7 @@ document.addEventListener('keydown', e => {
   else if (k === ' ') tToggle();
   else if (k === 'u') undo();
   else if (k === 'h') { S.hide = !S.hide; save(); render(); }
-  else if (k === 'm') { S.sound = !S.sound; save(); render(); }
+  else if (k === 'm') setSound(!S.sound);
   else if (k === 'e') { tPause(); S.ask = true; render(); }
   else if (k === '?' || k === 'k') overlay('keys');
   else return;
