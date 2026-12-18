@@ -109,8 +109,8 @@ function nextUp(r) {
 }
 const prev = r => { const i = PL.indexOf(r); return i > 0 ? PL[i - 1] : -1; };
 
-const KEYS = [['1 to 8', 'Show that answer on the board'], ['X', 'Miss'], ['← →', 'Which team is playing'],
-  ['A', 'Show all the answers (after the round)'], ['N', 'Next round'], ['R', 'Pick any round'],
+const KEYS = [['1 to 8', 'Show that answer on the board'], ['X', 'Miss'], ['← →', 'Who is playing (2 players)'],
+  ['A', 'Show the rest of the answers'], ['N', 'Next round'], ['R', 'Pick any round'],
   ['U', 'Undo'], ['H', 'Hide or show the host buttons'], ['M', 'Sound on or off'], ['E', 'End the game'], ['K', 'All the keys, on the screen']];
 
 function list() {

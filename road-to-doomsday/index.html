@@ -133,6 +133,13 @@ button.tile:hover{filter:brightness(1.08)}
 .keys{display:grid;grid-template-columns:auto minmax(0,1fr);gap:10px 18px;align-items:center;margin:14px 0;font-size:clamp(19px,1.7vw,24px);font-weight:600}
 .keys kbd{font-size:clamp(17px,1.5vw,22px);opacity:1;margin:0;padding:6px 10px;justify-self:start;background:#fff}
 .banner.ask{background:#fff7d6}
+.teams.one{grid-template-columns:minmax(0,2fr) minmax(0,1fr)}
+.team .won{font-weight:700;font-size:clamp(14px,1.2vw,18px)}
+.seg{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.seg .btn{text-align:left}
+.setup .lbl{font-weight:800;margin:14px 0 6px}
+.setup label.ck{display:flex;gap:12px;align-items:center;font-weight:700;margin-top:16px}
+.setup .ck input{width:30px;height:30px;min-height:0;flex:none;accent-color:var(--doom)}
 .banner .row{margin-top:10px}
 .picks{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,400px),1fr));gap:12px;margin-top:14px}
 .pk{display:grid;grid-template-columns:auto 1fr;gap:4px 14px;align-items:start;text-align:left;font:600 19px/1.35 Archivo,system-ui,sans-serif;padding:14px 16px;min-height:72px;border:3px solid var(--ink);border-radius:14px;background:#fff;color:var(--ink);box-shadow:3px 3px 0 var(--ink);cursor:pointer}
@@ -147,7 +154,7 @@ button.tile:hover{filter:brightness(1.08)}
 .tw{overflow-x:auto}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 @media(max-width:860px){.home{grid-template-columns:minmax(0,1fr)}}
-@media(max-width:620px){.board{grid-template-columns:minmax(0,1fr)}.steps{grid-template-columns:minmax(0,1fr)}.final{grid-template-columns:minmax(0,1fr)}.marks{margin-left:0}.teams{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.bank{grid-column:1/-1;order:-1}}
+@media(max-width:620px){.board{grid-template-columns:minmax(0,1fr)}.steps{grid-template-columns:minmax(0,1fr)}.final{grid-template-columns:minmax(0,1fr)}.marks{margin-left:0}.teams,.teams.one{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.bank{grid-column:1/-1;order:-1}.teams.one .team{grid-column:1/-1}.seg{grid-template-columns:minmax(0,1fr)}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style>
 </head>
@@ -178,32 +185,33 @@ const NEW = new Set();   /* tiles that flip on the next draw only */
 function fresh(mode) {
   return {v: 1, screen: 'home', mode: mode || null, r: 0, rev: [], got: [], miss: 0, tried: [], phase: 'play',
           found: [], playing: null, won: null, msg: '', fb: '', fbk: '', played: [], pick: false,
-          teams: P.teams.map(t => t.name), hide: false, sound: true, keys: false, ask: false, code: false};
+          teams: P.teams.map(t => t.name), hide: false, sound: true, keys: false, ask: false, code: false,
+          players: 1, pname: '', score: true, wins: [0, 0]};
 }
+/* the host's choices carry over to the next game (Dre 12/18: 1 player = no score; 2 players = maybe a score) */
+const prefs = s => { const o = {}; for (const k of ['teams', 'sound', 'players', 'pname', 'score']) if (s && s[k] !== undefined) o[k] = s[k]; return o; };
 function save() { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} }
 function load() {
   try {
     const s = JSON.parse(localStorage.getItem(KEY));
     if (!(s && s.v === 1)) return null;
     if (!Array.isArray(s.played)) s.played = Array.from({length: (s.r || 0) + 1}, (_, k) => k);   /* saved before mix and match */
+    if (!s.players) s.players = 2;                                                                   /* saved before 1 player */
     return Object.assign(fresh(), s, {pick: false, keys: false, ask: false, code: false});
   } catch (e) { return null; }
 }
 
 /* ---------- mix and match (Dre 12/17: "mix and match them, most likely won't get to all") ---------- */
-/* The host can jump to any round. Next goes to the next round not played yet. The round counter counts the rounds
-   as they come up, and says "of 16" only while they go in order from round 1. */
+/* The host can jump to any round. Next goes to the next round not played yet. The board shows the round's own
+   number, the same as Pick A Round and the phone host cards (Dre 12/18), so round 10 says "Round 10 of 16". */
 function nextUp() {
   for (let k = S.r + 1; k < N; k++) if (!S.played.includes(k)) return k;
   for (let k = 0; k < S.r; k++) if (!S.played.includes(k)) return k;
   return -1;
 }
-function roundNo() {
-  const p = S.played.includes(S.r) ? S.played : S.played.concat(S.r);
-  return p.every((v, i) => v === i) ? `${S.r + 1} of ${N}` : String(p.indexOf(S.r) + 1);
-}
 function goRound(k) {
-  Object.assign(S, {r: k, rev: [], got: [], miss: 0, tried: [], phase: 'play', playing: null, won: null, msg: '', fb: '', fbk: ''});
+  Object.assign(S, {r: k, rev: [], got: [], miss: 0, tried: [], phase: 'play', playing: S.players === 1 ? 0 : null,
+                    won: null, msg: '', fb: '', fbk: ''});
   if (!S.played.includes(k)) S.played.push(k);
 }
 
@@ -308,7 +316,7 @@ function head(R) {
 function home() {
   const saved = load();
   const resume = saved && saved.screen === 'play' && saved.mode
-    ? `<button class="btn" id="resume">Continue Your ${saved.mode === 'solo' ? 'Solo' : 'Team'} Game <kbd>C</kbd><small>${saved.played.length} of ${N} rounds played</small></button>` : '';
+    ? `<button class="btn" id="resume">Continue Your ${saved.mode === 'solo' ? 'Solo' : 'Hosted'} Game <kbd>C</kbd><small>${saved.played.length} of ${N} rounds played</small></button>` : '';
   const R = P.rounds[0];
   return `<div class="home">
     <div class="card">
@@ -316,7 +324,7 @@ function home() {
       <p class="lead">${esc(P.blurb)}</p>
       <div class="row">
         <button class="btn go big" id="solo">Play Solo <kbd>S</kbd><small>Type your answers</small></button>
-        <button class="btn doom big" id="team">Play With Teams <kbd>T</kbd><small>Host it on a TV or stream</small></button>
+        <button class="btn doom big" id="team">Host A Game <kbd>H</kbd><small>1 or 2 players, on a TV or stream</small></button>
         ${resume}
       </div>
       <p class="hint">Hosting? You run the board from the keyboard, and the answers go on your phone (the next screen has the code).</p>
@@ -335,7 +343,7 @@ function home() {
 function solo() {
   const R = P.rounds[S.r], done = S.phase === 'done';
   return `<div class="bar">
-      <span class="pill">Round ${roundNo()}</span>
+      <span class="pill">Round ${S.r + 1} of ${N}</span>
       <div class="marks"><span>Misses</span>${marks(S.miss)}</div>
     </div>
     ${head(R)}
@@ -352,10 +360,20 @@ function solo() {
     <div class="row"><button class="btn" id="quit">Back To Start</button></div>`;
 }
 function setup() {
+  const one = S.players === 1;
+  const names = one
+    ? `<label for="pname">Player Name</label><input id="pname" value="${esc(S.pname)}" placeholder="Player" maxlength="30">`
+    : `<label for="team-a">Player Or Team 1</label><input id="team-a" value="${esc(S.teams[0])}" maxlength="30">
+       <label for="team-b">Player Or Team 2</label><input id="team-b" value="${esc(S.teams[1])}" maxlength="30">
+       <label class="ck"><input type="checkbox" id="kscore"${S.score ? ' checked' : ''}> Keep Score: count the rounds each side wins</label>`;
   return `<form class="card setup" id="sf" autocomplete="off">
-    <h2 class="q">Set Up The Teams</h2>
-    <label for="team-a">Team 1</label><input id="team-a" value="${esc(S.teams[0])}" maxlength="30">
-    <label for="team-b">Team 2</label><input id="team-b" value="${esc(S.teams[1])}" maxlength="30">
+    <h2 class="q">Set Up The Game</h2>
+    <p class="lbl" id="plabel">How Many Players?</p>
+    <div class="seg" role="group" aria-labelledby="plabel">
+      <button type="button" class="btn${one ? ' go' : ''}" id="pl1" aria-pressed="${one}">1 Player <kbd>1</kbd><small>No score. Three misses ends the round.</small></button>
+      <button type="button" class="btn${one ? '' : ' go'}" id="pl2" aria-pressed="${!one}">2 Players <kbd>2</kbd><small>Take turns. Steal after three misses.</small></button>
+    </div>
+    ${names}
     <label for="start-r">First Round</label>
     <select id="start-r">${P.rounds.map((R, k) => `<option value="${k}"${k === S.r ? ' selected' : ''}>Round ${k + 1}: ${esc(R.q.length > 70 ? R.q.slice(0, 68).replace(/\s+\S*$/, '') + '…' : R.q)}</option>`).join('')}</select>
     <p class="hint">${N} rounds in all. You don't have to play them all, or in order: during the game, <b>Pick A Round</b> (or the R key) jumps to any round.</p>
@@ -371,8 +389,9 @@ function setup() {
     <p><b>How To Host</b></p>
     <ul>
       <li>Put this page on the TV, or share this window in OBS or your call.</li>
-      <li>Everything works from the keyboard. When a team names an answer, press its number (1 to 8). Press X for a miss.</li>
-      <li>Press ← or → to say which team is playing. After 3 misses, the other team gets one guess to steal the round.</li>
+      <li>Everything works from the keyboard. When ${one ? 'the player names' : 'someone names'} an answer, press its number (1 to 8). Press X for a miss.</li>
+      ${one ? '<li>Three misses ends the round. A shows the rest of the answers (and ends the round early, if you like).</li>'
+            : '<li>Press ← or → to say who is playing. After 3 misses, the other side gets one guess to steal the round.</li>'}
       <li>N goes to the next round you haven't played. R picks any round. E ends the game whenever you like.</li>
       <li>H hides the host buttons for a clean board. U undoes a mistake. K shows every key.</li>
     </ul>
@@ -380,24 +399,32 @@ function setup() {
   </form>`;
 }
 function team() {
-  const R = P.rounds[S.r], done = S.phase === 'done';
+  const R = P.rounds[S.r], done = S.phase === 'done', one = S.players === 1;
+  const left = R.board.length - S.rev.length;
+  const name = k => esc(one ? (S.pname || 'Player') : S.teams[k]);
   const panel = k => `<div class="team${S.playing === k ? ' play' : ''}" style="--tc:${esc(P.teams[k].color)}">
-      <div class="nm">${esc(S.teams[k])}</div>
-      <div class="tag">${S.playing === k ? (S.phase === 'steal' ? 'Missed 3' : 'Playing') : (S.phase === 'steal' && S.playing === 1 - k ? 'Steal Chance!' : '')}</div></div>`;
+      <div class="nm">${name(k)}</div>
+      ${!one && S.score ? `<div class="sc">${S.wins[k]}</div><div class="won">${S.wins[k] === 1 ? 'Round' : 'Rounds'} Won</div>` : ''}
+      ${one ? '' : `<div class="tag">${S.playing === k ? (S.phase === 'steal' ? 'Missed 3' : 'Playing') : (S.phase === 'steal' && S.playing === 1 - k ? 'Steal Chance!' : '')}</div>`}</div>`;
   let banner = '';
-  if (S.phase === 'steal') banner = `<div class="banner steal">Steal! ${esc(S.teams[1 - S.playing])}, you get one guess to steal the round.</div>`;
-  else if (done && S.won) banner = `<div class="banner won">${S.won.why === 'steal' ? 'Stolen! ' : ''}${esc(S.teams[S.won.t])} takes the round. <span class="say">${esc(R.say)}</span>${sources(R)}</div>`;
+  if (S.phase === 'steal') banner = `<div class="banner steal">Steal! ${name(1 - S.playing)}, you get one guess to steal the round.</div>`;
+  else if (done) {
+    const lead = one ? (S.won ? `${name(0)} found every answer!` : S.miss >= 3 ? 'Three misses. The round is over.' : 'The round is over.')
+                     : S.won ? `${S.won.why === 'steal' ? 'Stolen! ' : ''}${name(S.won.t)} takes the round.` : 'The round is over.';
+    /* the host line can name answers still hidden, so it waits until the whole board is showing */
+    banner = `<div class="banner won">${lead}${left ? '' : ` <span class="say">${esc(R.say)}</span>${sources(R)}`}</div>`;
+  }
   else if (S.msg) banner = `<div class="banner">${esc(S.msg)}</div>`;
   if (S.ask) banner = `<div class="banner ask">End the game now? You can't come back to it.
       <div class="row"><button class="btn red" id="endnow">End The Game <kbd>Enter</kbd></button><button class="btn" id="keep">Keep Playing <kbd>Esc</kbd></button></div></div>`;
   const ctl = S.hide ? `<button class="btn peek" id="hide">Show Host Buttons <kbd>H</kbd></button>` : `<div class="ctl">
       <h3>Host Buttons</h3>
       <div class="row">
-        <button class="btn${S.playing === 0 ? ' on' : ''}" id="p0" ${done ? 'disabled' : ''}>${esc(S.teams[0])} Is Playing <kbd>←</kbd></button>
-        <button class="btn${S.playing === 1 ? ' on' : ''}" id="p1" ${done ? 'disabled' : ''}>${esc(S.teams[1])} Is Playing <kbd>→</kbd></button>
+        ${one ? '' : `<button class="btn${S.playing === 0 ? ' on' : ''}" id="p0" ${done ? 'disabled' : ''}>${name(0)} Is Playing <kbd>←</kbd></button>
+        <button class="btn${S.playing === 1 ? ' on' : ''}" id="p1" ${done ? 'disabled' : ''}>${name(1)} Is Playing <kbd>→</kbd></button>`}
         <button class="btn red" id="miss" ${done ? 'disabled' : ''}>Miss <kbd>X</kbd></button>
         <button class="btn" id="undo" ${H.length ? '' : 'disabled'}>Undo <kbd>U</kbd></button>
-        <button class="btn" id="all" ${done ? '' : 'disabled'}>Show All Answers <kbd>A</kbd></button>
+        <button class="btn" id="all" ${canShowAll() ? '' : 'disabled'}>Show All Answers <kbd>A</kbd></button>
         <button class="btn go" id="next" ${done ? '' : 'disabled'}>${nextUp() >= 0 ? 'Next Round' : 'Finish Game'} <kbd>N</kbd></button>
         <button class="btn" id="pick">Pick A Round <kbd>R</kbd></button>
         <button class="btn" id="snd">Sound: ${S.sound ? 'On' : 'Off'} <kbd>M</kbd></button>
@@ -405,29 +432,32 @@ function team() {
         <button class="btn" id="keys">Keys <kbd>K</kbd></button>
         <button class="btn" id="end">End Game <kbd>E</kbd></button>
       </div></div>`;
-  return `<div class="teams">${panel(0)}
-      <div class="bank"><div class="nm">Round</div><div class="sc">${roundNo()}</div></div>
-      ${panel(1)}</div>
+  const bank = `<div class="bank"><div class="nm">Round</div><div class="sc">${S.r + 1}</div><div class="nm">of ${N}</div></div>`;
+  return `<div class="teams${one ? ' one' : ''}">${panel(0)}${bank}${one ? '' : panel(1)}</div>
     ${head(R)}
     <div class="frame">${tiles(R, true)}</div>
     <div class="mrow" aria-label="Misses">${marks(S.miss)}</div>
     ${banner}${ctl}`;
 }
 function end() {
+  const again = `<div class="row"><button class="btn go big" id="again">Play Again <kbd>Enter</kbd></button><button class="btn" id="quit">Back To Start <kbd>Esc</kbd></button></div>`;
   if (S.mode === 'team') {
-    return `<div class="card end">
-      <p class="big">That's the game!</p>
-      <p class="rank">Thanks for playing, ${esc(S.teams[0])} and ${esc(S.teams[1])}.</p>
-      <div class="row"><button class="btn go big" id="again">Play Again <kbd>Enter</kbd></button><button class="btn" id="quit">Back To Start <kbd>Esc</kbd></button></div></div>`;
+    let line;
+    if (S.players === 1) line = `Thanks for playing, ${esc(S.pname || 'Player')}.`;
+    else if (S.score) {
+      const [a, b] = S.wins, rn = n => n === 1 ? 'round' : 'rounds', hi = Math.max(a, b), lo = Math.min(a, b);
+      line = a === b ? `It's a tie: ${a} ${rn(a)} each.` : `${esc(S.teams[a > b ? 0 : 1])} wins, ${hi} ${rn(hi)} to ${lo}!`;
+    } else line = `Thanks for playing, ${esc(S.teams[0])} and ${esc(S.teams[1])}.`;
+    return `<div class="card end"><p class="big">That's the game!</p><p class="rank">${line}</p>${again}</div>`;
   }
   const got = S.found.reduce((s, v) => s + (v || 0), 0);
   return `<div class="card end">
     <p class="big">That's the game!</p>
     <p class="rank">You found ${got} of the ${TOTAL} answers on the board.</p>
-    <div class="row"><button class="btn go big" id="again">Play Again <kbd>Enter</kbd></button><button class="btn" id="quit">Back To Start <kbd>Esc</kbd></button></div></div>`;
+    ${again}</div>`;
 }
-const KEYS = [['1 to 8', 'Show that answer on the board'], ['X', 'Miss'], ['← →', 'Which team is playing'],
-  ['A', 'Show all the answers (after the round)'], ['N', 'Next round'], ['R', 'Pick any round: arrows or its number, then Enter'],
+const KEYS = [['1 to 8', 'Show that answer on the board'], ['X', 'Miss'], ['← →', 'Who is playing (2 players)'],
+  ['A', 'Show the rest of the answers'], ['N', 'Next round'], ['R', 'Pick any round: arrows or its number, then Enter'],
   ['U', 'Undo'], ['H', 'Hide or show the host buttons'], ['M', 'Sound on or off'], ['E', 'End the game'],
   ['K or ?', 'This list'], ['Esc', 'Close a list']];
 function keysList() {
@@ -497,12 +527,21 @@ function nextRound() {
 
 /* ---------- team play ---------- */
 function act(fn) { H.push(JSON.stringify(S)); if (H.length > 80) H.shift(); fn(); save(); render(); }
-function award(t, why) { S.won = {t, why}; S.phase = 'done'; S.msg = ''; sound('win'); }
+function award(t, why) {
+  S.won = {t, why}; S.phase = 'done'; S.msg = ''; sound('win');
+  if (S.players !== 1) S.wins[t] = (S.wins[t] || 0) + 1;   /* the score is rounds won; Undo takes it back */
+}
+/* Show All Answers: after the round; with 1 player also during it, which ends the round */
+function canShowAll() {
+  const R = P.rounds[S.r];
+  return S.rev.length < R.board.length && (S.phase === 'done' || (S.players === 1 && S.phase === 'play'));
+}
+function showAll() { if (canShowAll()) act(() => { S.phase = 'done'; showRest(); sound('flip'); }); }
 function reveal(i) {
   const R = P.rounds[S.r];
   if (!R.board[i] || S.rev.includes(i)) return;
   if (S.phase === 'done') { act(() => { S.rev.push(i); NEW.add(i); sound('flip'); }); return; }
-  if (S.playing === null) { S.msg = 'First pick which team is playing this round (the buttons below, or the ← → keys).'; render(); return; }
+  if (S.playing === null) { S.msg = 'First pick who is playing this round (the buttons below, or the ← → keys).'; render(); return; }
   act(() => {
     S.rev.push(i); S.got.push(i); NEW.add(i); S.msg = ''; sound('ding');
     if (S.phase === 'steal') award(1 - S.playing, 'steal');
@@ -511,23 +550,33 @@ function reveal(i) {
 }
 function miss() {
   if (S.phase === 'done') return;
-  if (S.playing === null) { S.msg = 'First pick which team is playing this round (the buttons below, or the ← → keys).'; render(); return; }
+  if (S.playing === null) { S.msg = 'First pick who is playing this round (the buttons below, or the ← → keys).'; render(); return; }
   act(() => {
     sound('buzz'); stamp();
     if (S.phase === 'steal') { award(S.playing, 'held'); return; }
     S.miss++;
-    if (S.miss >= 3) { S.phase = 'steal'; setTimeout(() => sound('steal'), 650); }
+    if (S.miss >= 3) {
+      if (S.players === 1) S.phase = 'done';   /* 1 player: three misses ends the round, no steal */
+      else { S.phase = 'steal'; setTimeout(() => sound('steal'), 650); }
+    }
   });
 }
-function setPlaying(k) { if (S.phase !== 'play') return; act(() => { S.playing = k; S.msg = ''; }); }
+function setPlaying(k) { if (S.phase !== 'play' || S.players === 1) return; act(() => { S.playing = k; S.msg = ''; }); }
 
 /* ---------- clicks and keys (Dre 12/18: "should be playable via keyboard") ---------- */
 function keepSetup() {   /* hold on to what's typed on the setup screen before it redraws */
-  const a = document.getElementById('team-a'), c = document.getElementById('team-b'), r = document.getElementById('start-r');
-  if (a) S.teams = [a.value.trim() || P.teams[0].name, c.value.trim() || P.teams[1].name];
-  if (r) S.r = Math.min(N - 1, Math.max(0, +r.value || 0));
+  const v = id => document.getElementById(id);
+  if (v('pname')) S.pname = v('pname').value.trim();
+  if (v('team-a')) S.teams = [v('team-a').value.trim() || P.teams[0].name, v('team-b').value.trim() || P.teams[1].name];
+  if (v('kscore')) S.score = v('kscore').checked;
+  if (v('start-r')) S.r = Math.min(N - 1, Math.max(0, +v('start-r').value || 0));
 }
-function begin() { keepSetup(); S.played = [S.r]; S.screen = 'play'; S.code = false; H = []; save(); render(); }
+function setPlayers(n) { keepSetup(); S.players = n; render(); }
+function begin() {
+  keepSetup();
+  Object.assign(S, {played: [S.r], wins: [0, 0], playing: S.players === 1 ? 0 : null, screen: 'play', code: false});
+  H = []; save(); render();
+}
 function goHome() { S.screen = 'home'; S.pick = false; S.keys = false; S.ask = false; render(); }
 function endGame() { S.ask = false; S.pick = false; S.screen = 'end'; save(); sound('win'); render(); }
 function undo() { if (H.length) { S = JSON.parse(H.pop()); save(); render(); } }
@@ -560,19 +609,23 @@ app.addEventListener('click', e => {
     return act(() => { goRound(k); S.pick = false; });
   }
   if (id === 'solo') { S = fresh('solo'); S.screen = 'play'; S.played = [0]; save(); render(); }
-  else if (id === 'team') { const t = S.teams; S = fresh('team'); S.teams = t; S.screen = 'setup'; render(); }
+  else if (id === 'team') { const k = prefs(S); S = fresh('team'); Object.assign(S, k); S.screen = 'setup'; render(); }
+  else if (id === 'pl1' || id === 'pl2') setPlayers(+id[2]);
   else if (id === 'resume') { S = load(); H = []; render(); }
   else if (id === 'code') { keepSetup(); S.code = !S.code; render(); }
   else if (id === 'giveup') { S.phase = 'done'; showRest(); S.fb = 'Here are all the answers.'; S.fbk = 'meh'; save(); render(); }
   else if (id === 'next') { if (S.mode === 'team') act(nextRound); else { nextRound(); save(); render(); } }
   else if (id === 'quit') goHome();
-  else if (id === 'again') { const m = S.mode, t = S.teams; S = fresh(m); S.teams = t; S.screen = 'play'; S.played = [0]; H = []; save(); render(); }
+  else if (id === 'again') {
+    const m = S.mode, k = prefs(S); S = fresh(m); Object.assign(S, k);
+    Object.assign(S, {screen: 'play', played: [0], playing: m === 'team' && S.players === 1 ? 0 : null}); H = []; save(); render();
+  }
   else if (id === 'pick') { S.pick = true; S.keys = false; PF = S.r; render(); }
   else if (id === 'pclose') { S.pick = false; render(); }
   else if (id === 'p0' || id === 'p1') setPlaying(+id[1]);
   else if (id === 'miss') miss();
   else if (id === 'undo') undo();
-  else if (id === 'all') act(() => { showRest(); sound('flip'); });
+  else if (id === 'all') showAll();
   else if (id === 'keys') { S.keys = true; S.pick = false; render(); }
   else if (id === 'kclose') { S.keys = false; render(); }
   else if (id === 'end') { S.ask = true; render(); }
@@ -593,13 +646,14 @@ document.addEventListener('keydown', e => {
   const did = () => e.preventDefault();
   if (S.screen === 'home') {
     if (k === 's') document.getElementById('solo').click();
-    else if (k === 't') document.getElementById('team').click();
+    else if (k === 'h' || k === 't') document.getElementById('team').click();
     else if (k === 'c' && document.getElementById('resume')) document.getElementById('resume').click();
     else return;
     return did();
   }
   if (S.screen === 'setup') {          /* Enter = Start The Game (it has the focus, and the setup is a form) */
     if (k === 'p') { keepSetup(); S.code = !S.code; render(); }
+    else if (k === '1' || k === '2') setPlayers(+k);
     else if (k === 'escape') goHome();
     else return;
     return did();
@@ -629,7 +683,7 @@ document.addEventListener('keydown', e => {
   else if (k === 'x') miss();
   else if (k === 'arrowleft') setPlaying(0);
   else if (k === 'arrowright') setPlaying(1);
-  else if (k === 'a' && S.phase === 'done') act(() => { showRest(); sound('flip'); });
+  else if (k === 'a') showAll();
   else if (k === 'n' && S.phase === 'done') act(nextRound);
   else if (k === 'r') { S.pick = true; PF = S.r; DB = ''; render(); }
   else if (k === 'u') undo();
@@ -657,7 +711,7 @@ if (P.date) { clock(); setInterval(clock, 30000); } else document.getElementById
 /* ---------- start ---------- */
 function start(d) {
   S = d && d.v === 1 ? d : fresh();
-  if (!(d && d.v === 1)) { const s = load(); if (s) { S.teams = s.teams; S.sound = s.sound; } }
+  if (!(d && d.v === 1)) { const s = load(); if (s) Object.assign(S, prefs(s)); }
   render();
 }
 if (window.claude && window.claude.hot && window.claude.hot.snapshot) window.claude.hot.snapshot(() => S);
