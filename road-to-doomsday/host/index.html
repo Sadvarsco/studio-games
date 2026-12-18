@@ -129,7 +129,8 @@ const upNext = () => LAST >= 0 ? nextUp(LAST) : order().find(k => !PL.includes(k
 const prev = r => { const i = PL.indexOf(r); return i > 0 ? PL[i - 1] : -1; };
 
 const KEYS = [['1 to 8', 'Show that answer on the board'], ['X', 'Miss'], ['← →', 'Who is playing (2 players)'],
-  ['Space', 'Start or pause the guess clock'], ['A', 'Show the rest of the answers'], ['N', 'Next round'],
+  ['Space', 'Start or pause the guess clock'], ['A', 'Show the rest of the answers, one by one'],
+  ['C', "Number clue: a hidden answer's number, not its name"], ['N', 'Next round'],
   ['S', 'Skip this round (then Next here too)'], ['R', 'Pick any round'],
   ['U', 'Undo'], ['H', 'Hide or show the host buttons'], ['M', 'Sound on or off'], ['E', 'End the game'], ['K', 'All the keys, on the screen']];
 
