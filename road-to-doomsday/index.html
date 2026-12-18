@@ -169,7 +169,7 @@ button.tile:hover{filter:brightness(1.08)}
 @media(max-width:620px){.board{grid-template-columns:minmax(0,1fr)}.steps{grid-template-columns:minmax(0,1fr)}.final{grid-template-columns:minmax(0,1fr)}.marks{margin-left:0}.teams,.teams.one{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.bank{grid-column:1/-1;order:-1}.teams.one .team{grid-column:1/-1}.seg{grid-template-columns:minmax(0,1fr)}}
 /* quick wins, Dre 12/18: #1 moment, number clue, round title card, callouts, confetti, end recap */
 .tile.top{animation:flip .45s ease-out,topglow 1.9s ease-out .3s}
-@keyframes topglow{0%{box-shadow:4px 4px 0 rgba(0,0,0,.35);filter:none}25%{box-shadow:0 0 0 10px #fff7c2,0 0 46px 16px rgba(250,204,21,.95);filter:brightness(1.18)}100%{box-shadow:4px 4px 0 rgba(0,0,0,.35);filter:none}}
+@keyframes topglow{0%{scale:1;box-shadow:4px 4px 0 rgba(0,0,0,.35);filter:none}25%{scale:1.05;box-shadow:9px 9px 0 var(--ink);filter:brightness(1.15)}100%{scale:1;box-shadow:4px 4px 0 rgba(0,0,0,.35);filter:none}}
 .tile.clue{justify-content:space-between}
 .pts.cl{background:#fff;color:var(--ink);border:3px dashed var(--ink)}
 #rcard{position:fixed;inset:0;display:grid;place-items:center;pointer-events:none;z-index:23;opacity:0}
