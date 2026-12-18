@@ -61,6 +61,11 @@ kbd{font:800 .85rem/1 Archivo,sans-serif;border:2px solid var(--ink);border-radi
 .bot button.go{background:var(--zap)}
 .bot button:disabled{opacity:.4}
 .foot{font-size:15px;color:var(--steel);margin-top:18px}
+.up{display:block;width:100%;font:800 1.1rem/1.2 Archivo,system-ui,sans-serif;min-height:64px;padding:12px 16px;border:3px solid var(--ink);border-radius:14px;background:var(--zap);color:var(--ink);box-shadow:3px 3px 0 var(--ink);cursor:pointer;margin:0 0 14px;text-align:left}
+.upnext{font-weight:800;color:#1d4ed8;font-size:.9rem}
+.rb em.nx{color:#1d4ed8}
+.sc{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px}
+.sc input{font:800 1.1rem Archivo,system-ui,sans-serif;width:6.5ch;min-height:50px;padding:6px 10px;border:3px solid var(--ink);border-radius:12px}
 .foot a{color:#1d4ed8}
 @media(min-width:700px){.ans{grid-template-columns:repeat(2,minmax(0,1fr))}.bot{max-width:760px;margin:0 auto;border:4px solid var(--ink);border-bottom:0;border-radius:16px 16px 0 0}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
@@ -89,9 +94,22 @@ const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>'
 
 /* Rounds shown on this phone, in the order they came up. Next works like Next on the game page:
    it goes to the next round not played yet (wrapping round to the start), so the phone and the TV stay together. */
-let PL = [], SIZE = 1, LAST = -1;
-try { const s = JSON.parse(localStorage.getItem(KEY)); if (s) { PL = (s.played || []).filter(k => k >= 0 && k < N); SIZE = s.size || 1; LAST = PL.includes(s.last) ? s.last : -1; } } catch (e) {}
-const save = () => { try { localStorage.setItem(KEY, JSON.stringify({played: PL, size: SIZE, last: LAST})); } catch (e) {} };
+let PL = [], SIZE = 1, LAST = -1, SEED = 0;
+try { const s = JSON.parse(localStorage.getItem(KEY)); if (s) { PL = (s.played || []).filter(k => k >= 0 && k < N); SIZE = s.size || 1; LAST = PL.includes(s.last) ? s.last : -1; SEED = s.seed || 0; } } catch (e) {}
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify({played: PL, size: SIZE, last: LAST, seed: SEED})); } catch (e) {} };
+
+/* Random order: the game's phone code opens these cards as host/#s482 (482 = the shuffle code). The same code
+   gives the same order as the game, so Next here follows the TV. A new code means a new game: the marks clear. */
+function shuffled(seed) {
+  let a = seed >>> 0;
+  const rnd = () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1);
+                      t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  const o = Array.from({length: N}, (_, i) => i);
+  for (let i = N - 1; i > 0; i--) { const j = Math.floor(rnd() * (i + 1)); [o[i], o[j]] = [o[j], o[i]]; }
+  return o;
+}
+const order = () => SEED ? shuffled(SEED) : Array.from({length: N}, (_, i) => i);
+function useSeed(n) { n = Math.max(0, Math.floor(+n || 0)); if (n !== SEED) { SEED = n; PL = []; LAST = -1; save(); } }
 function size(d) {
   SIZE = Math.min(1.6, Math.max(0.8, Math.round((SIZE + d) * 10) / 10));
   document.documentElement.style.setProperty('--fs', SIZE); save();
@@ -103,31 +121,43 @@ const go = k => { location.hash = k < 0 ? '#list' : '#r' + (k + 1); };
 function nextUp(r) {
   const i = PL.indexOf(r);
   if (i >= 0 && i < PL.length - 1) return PL[i + 1];          /* went Back: Next returns the same way */
-  for (let k = r + 1; k < N; k++) if (!PL.includes(k)) return k;
-  for (let k = 0; k < r; k++) if (!PL.includes(k)) return k;
+  const o = order(), at = o.indexOf(r);
+  for (let j = 1; j < N; j++) { const k = o[(at + j) % N]; if (!PL.includes(k)) return k; }
   return -1;
 }
+const upNext = () => LAST >= 0 ? nextUp(LAST) : order().find(k => !PL.includes(k)) ?? -1;
 const prev = r => { const i = PL.indexOf(r); return i > 0 ? PL[i - 1] : -1; };
 
 const KEYS = [['1 to 8', 'Show that answer on the board'], ['X', 'Miss'], ['← →', 'Who is playing (2 players)'],
-  ['A', 'Show the rest of the answers'], ['N', 'Next round'], ['R', 'Pick any round'],
+  ['Space', 'Start or pause the guess clock'], ['A', 'Show the rest of the answers'], ['N', 'Next round'],
+  ['S', 'Skip this round (then Next here too)'], ['R', 'Pick any round'],
   ['U', 'Undo'], ['H', 'Hide or show the host buttons'], ['M', 'Sound on or off'], ['E', 'End the game'], ['K', 'All the keys, on the screen']];
 
 function list() {
-  const now = LAST;
+  const now = LAST, up = upNext();
   return `<p class="warn">These cards show every answer. Keep them on your phone, off the shared screen.</p>
+    ${up >= 0 ? `<button class="up" data-k="${up}">${PL.length ? 'Up Next' : 'Start With'}: Round ${up + 1} →</button>` : ''}
     <h2 class="ttl">Pick A Round</h2>
-    <p class="hint">Tap the round that's on the board. ${PL.length ? `${PL.length} of ${N} played.` : `${N} rounds. You don't have to play them all.`}</p>
+    <p class="hint">Tap the round that's on the board. ${PL.length ? `${PL.length} of ${N} played.` : `${N} rounds. You don't have to play them all.`}
+      ${SEED ? `Random order, shuffle code <b>${SEED}</b>.` : 'In order, 1 to ' + N + '.'}</p>
     <div class="rl">${P.rounds.map((R, k) => {
-      const on = k === now, done = PL.includes(k) && !on;
-      return `<button class="rb${on ? ' now' : ''}${done ? ' done' : ''}" data-k="${k}"><b>${k + 1}</b><span>${esc(R.q)}</span><em>${on ? 'Last Card You Opened' : done ? '✓ Played' : ''}</em></button>`;
+      const on = k === now, done = PL.includes(k) && !on, nx = k === up;
+      return `<button class="rb${on ? ' now' : ''}${done ? ' done' : ''}" data-k="${k}"><b>${k + 1}</b><span>${esc(R.q)}</span><em${nx ? ' class="nx"' : ''}>${on ? 'Last Card You Opened' : done ? '✓ Played' : nx ? 'Up Next' : ''}</em></button>`;
     }).join('')}</div>
     ${PL.length ? '<button class="plain" id="clear">Clear The Played Marks</button>' : ''}
+    <details><summary>Random Order Code</summary>
+      <p class="hint" style="margin:6px 0 0">The game's phone code sets this for you. Opened the cards another way? Type the shuffle code shown on the game's setup screen and host buttons.</p>
+      <form class="sc" id="scf"><label class="sr" for="scode">Shuffle code</label>
+        <input id="scode" inputmode="numeric" pattern="[0-9]*" maxlength="4" value="${SEED || ''}" placeholder="482">
+        <button class="plain" style="margin:0" type="submit">Use This Code</button>
+        ${SEED ? '<button class="plain" style="margin:0" type="button" id="inorder">Back To 1 To ' + N + '</button>' : ''}</form>
+    </details>
     <p class="foot">The game itself: <a href="${esc(GAME)}" target="_blank" rel="noopener">${esc(GAME.replace(/^https?:\/\//, ''))}</a></p>`;
 }
 function card(k) {
   const R = P.rounds[k];
-  return `<div class="top"><div class="rn">Round ${k + 1} <span>of ${N}</span></div></div>
+  const n = nextUp(k);
+  return `<div class="top"><div class="rn">Round ${k + 1} <span>of ${N}</span></div>${n >= 0 ? `<span class="upnext">Next: Round ${n + 1}</span>` : ''}</div>
     <h2 class="q">${esc(R.q)}</h2>
     <p class="unit">Ranked by ${esc(R.unit)}</p>
     <ol class="ans">${R.board.map((a, i) => `<li><b class="k" aria-label="Key ${i + 1}">${i + 1}</b><span><strong>${esc(a.t)}</strong><i>${esc(a.r)}</i></span></li>`).join('')}</ol>
@@ -139,6 +169,8 @@ function card(k) {
 }
 
 function render() {
+  const sm = /^#s(\d+)$/.exec(location.hash);
+  if (sm) { useSeed(+sm[1]); history.replaceState(null, '', '#list'); }
   const k = cur();
   document.body.classList.toggle('card', k >= 0);
   bot.hidden = k < 0;
@@ -166,6 +198,7 @@ app.addEventListener('click', e => {
   if (!b) return;
   if (b.dataset.k !== undefined) go(+b.dataset.k);
   else if (b.id === 'clear') { PL = []; LAST = -1; save(); render(); }
+  else if (b.id === 'inorder') { useSeed(0); render(); }
 });
 document.getElementById('next').onclick = next;
 document.getElementById('back').onclick = back;
@@ -173,8 +206,9 @@ document.getElementById('list').onclick = () => go(-1);
 document.getElementById('bigger').onclick = () => size(0.1);
 document.getElementById('smaller').onclick = () => size(-0.1);
 window.addEventListener('hashchange', render);
+app.addEventListener('submit', e => { e.preventDefault(); useSeed(document.getElementById('scode').value); render(); });
 document.addEventListener('keydown', e => {
-  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.ctrlKey || e.metaKey || e.altKey || e.target.matches('input')) return;
   const k = e.key.toLowerCase();
   if (cur() >= 0 && (k === 'arrowright' || k === 'n' || k === ' ')) next();
   else if (cur() >= 0 && (k === 'arrowleft' || k === 'b')) back();
