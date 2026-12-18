@@ -2,6 +2,7 @@
  {
   "slug": "road-to-doomsday",
   "name": "Road To Doomsday",
-  "blurb": "Sixteen rounds of Disney, Fox and Marvel trivia to warm up for Avengers: Doomsday, from the biggest hits to the biggest flops. Every answer is ranked by a real number: box office, review scores, run times or Wikipedia page views."
+  "blurb": "Sixteen rounds of Disney, Fox and Marvel trivia to warm up for Avengers: Doomsday, from the biggest hits to the biggest flops. Every answer is ranked by a real number: box office, review scores, run times or Wikipedia page views.",
+  "host": true
  }
 ]
